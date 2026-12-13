@@ -11,6 +11,10 @@ export type ContentItem = {
     type: "math";
     expression: string;
 } | {
+    type: "code";
+    language: "c";
+    code: string;
+} | {
     type : "img";
     url:string;
     alt:string;

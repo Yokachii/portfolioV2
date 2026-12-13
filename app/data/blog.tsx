@@ -14,7 +14,7 @@ function translateMain(main: MainType, translations: Record<number, ContentTrans
 
     return {
         content: main.content.map((item) => {
-            const translationIndex = item.type === "math" ? sourceIndex : sourceIndex++;
+            const translationIndex = item.type === "math" || item.type === "code" ? sourceIndex : sourceIndex++;
             const translation = translations[translationIndex];
             if (!translation) return item;
 
@@ -22,6 +22,8 @@ function translateMain(main: MainType, translations: Record<number, ContentTrans
                 case "str":
                     return { ...item, text: translation.text ?? item.text };
                 case "math":
+                    return item;
+                case "code":
                     return item;
                 case "img":
                     return { ...item, alt: translation.alt ?? item.alt };
@@ -549,6 +551,26 @@ export const blogsDatas: Record<string, PageType> = {
                 {type:"str",text:"The idea between a Perceptron is really simple, way simpler than we might think.\nBasically the idea is that the Perceptron will output the sum of each input multiplied by a weight + a bias\nTo start with, we will only look at sigmoid output perceptrons, meaning the ouput is passed through a sigmoid func\nwhere Xi are the inputs, Wi the weights and b the Bias\nThen if it is >0.5 you say it is true, <0.5 false, and you compare it with the label of your data"},
                 {type:"math",expression:String.raw`z = \sum_{i=1}^{n} X_i W_i + b`},
                 {type:"math",expression:String.raw`y = \operatorname{sigmoid}(z)`},
+
+                {type:"str",text:"Here is the C struct that represent a Perceptron and a dataset that i used"},
+
+                {type:"code",language:"c",code:String.raw`
+typedef struct perceptron_s
+{
+    int b; // Biais
+    int dim; // Dimension
+    float taux; // Taux d'apprentissage
+    float *poids; // Tableau des wi
+} Perceptron;
+
+
+typedef struct dataset_s
+{
+    int n; // Nombre de données
+    int dim; // Dimension
+    float **data; // Matrix contenant le .csv
+} Dataset;"`},
+
                 {type:"str",style:["big","bold"],text:"How do you actually train a Perceptron ?"},
                 {type:"str",text:"It is pretty straigth-forward, if you wanna train your perceptron on a certain dataset, you start by spliting it in two, a train part that you train it on and a second part to test the abbility of the model to predict new data, then you test all the data in your training set on your perceptron, and you ajust the weights and bias of the Perceptron depending on the delta between the output of the perceptron and the output you wanted\nThe formulas below update the weights and bias. Repeat these updates for as many cycles as needed.\nYou also want to shuffle your dataset at each cycle otherwise your perceptron might prioritize certain data because of the order"},
                 {type:"math",expression:String.raw`w_i \leftarrow w_i + \mathrm{lr} \cdot (\mathrm{label} - y) \cdot x_i`},
@@ -610,6 +632,94 @@ export const blogsDatas: Record<string, PageType> = {
                 {type:"str",text:"We clearly see that 4neurones can not solve this, 8might be a bit better if ran on a bit more cycles, and 16 can definitely solve it quite easily\nTho 32 perceptron per layer get the best results. We also see that having 2 hidden layers is not nescecary the best for these kind of problems, because it will need much more time to reach stability and a good accuracy."},
 
                 {type:"str",text:"We are now going to try to use this network to generate things that are not probabilities"},
+                {type:"str",text:"Our goal will be to predict the 'next character' of a text using as context the N previous characters. For exemple, if we give 'so i a' to the network, we want it to be able to give us 'm'."},
+                {type:"str",text:"The limiting factor being that we have one output going from 0 to 1. But we can change it by adding multiple neurons to the output layer."},
+                {type:"str",text:"We are going to try to generate text, the idea being that we are gonna have one output perceptron on the output layer for each character in our 'vocabulary'."},
+                {type:"str",text:"So if we have a vocab of 27 char, 'a,b,c,...,z' and ' ', we will have an output layer of 27neurons, each one outputing the probability of the corresponding letter to be the next one depending on the inputs."},
+                {type:"str",text:"The inputs will be N char, with a context of N=8 for exemple. The input layer will be composed of 8neurons, each one taking one char of the context as input. In order to pass char as input to our neurons, we use an encoding system, giving each character of the vocab an 'id'"},
+                {type:"str",text:"We are also going to add arrays to hold the temporary variable so that we dont need maloc all the time, because it is taking too much time when training the modele."},
+                {type:"str",text:"We need a dictionary, which hold the index for each char and another one with the char for each index, we hold those in a 'Vocab'. Then we have a struct holding the text we train on itself."},
+                {type:"str",text:"Here are the struct in c :"},
+
+{type:"code",language:"c",code:String.raw`
+typedef struct couche_s
+{
+    float *b;
+    int act;
+    int dim;
+    float taux;
+    float **poids;
+    int nb_neuronnes;
+} Couche;
+
+typedef struct reseau_s {
+    int nb_layer;
+    Couche **Layers;
+} Reseau;
+
+typedef struct {
+    int V;                       // nombre de caractères distincts
+    int d;                       // taille du vecteur de chaque caractère
+    int *dic;                // caractère -> indice, -1 si absent
+    unsigned char *dic_inv;  // indice -> caractère
+    float **emb;                 // emb[indice][j] : V lignes de d floats (appris)
+} Vocab; // <- table d'embeding + vocab
+
+typedef struct {
+    int n;                      // nombre de tokens
+    int *tok;         // n indices <- contient des indices de caractères (0..V-1)
+    Vocab *voc; // Lien vers le vocabulaire
+} Texte;
+
+typedef struct {
+    int N;                  // taille du contexte
+    Vocab *voc;             // Vocab (V, d, emb)
+    Reseau *net;            // Reseau (Layers[0..L-2] : tanh ; Layers[L-1] : softmax)
+    float *x;               // N*d : entrée du réseau
+    float *dx;              // N*d : gradient sur l'entrée
+    float **a;              // a[l] : sortie de la couche l
+    float **delta;          // delta[l] : même taille que a[l]
+} Modele; // On alloue une fois les tableaux de travail pour le modèle, pour éviter de réallouer à chaque update.
+// `},
+
+                {type:"str",text:"Another change we will need to make in the perceptrons themselves is the output function. I used sigmoid functions for the rest of the project, now we are going to use TanH() for all the layers exept the output which will use a SoftMax() function."},
+
+                {type:"str",text:"The hardest thing to do in order to pass from the network to generating text was the structures and associated functions."},
+
+                {type:"str",text:"After this i had to edit the training and update function a little bit according to structures modifications."},
+
+                {type:"str",text:"I checked the structure and function by training it for one cycle on a text that was just 'Hello everyone, hello everyone, ....' And it was actually able to write this sentence again and again without issue.\nI then trained it on a 8000line english text with the following parameters : \nCycles : 50\nLearning rate : 0.008\nTraining ratio : 0.9\nN = 8 (ctx)\nd = 10\nH = 100\nIt reached a perplexity of 5.49. And here it what it was able to produce with a temperature of 0,5 : "},
+
+                {type:'code',language:'c',code:String.raw`
+the "asrefound only instance of the attribute is execution types that object with an instance of the exceptions
+shanged by a containes "__ed__()" method object insted with the function of the exception class is a singless or containing becally object is a class of the function of the containes in cares are not implementation of a converted to its a "typeerror" is the
+ subper of the string of a containing "except" clause
+ for the exception occurs in the corresponding of the iteration one of context of a contains of the nested with the comparison "__getattr__(" attribute of the form "type(" class_of_bitem__()" butter and a referal the under class that new the object or an object is class attributed to the "__set__()" and "int" and "'" | "'execplice of the complex looking stacting the "__del__()" is orement is is a cure exception when the class return and and "except" clauses of the startitems may be replaced *alse
+ "__parame__ | the current sue namespace the class object indical pattern in the class instance of and an argument the first operator of the as the class are instance of and contain with the "__del__()" expressions are expression of the as the "inted of the "firsting thenew the class deces are also the comparison "typeerror" is consty,
+ "__new__()" is a code called to the order container classes for and a new in version 3.2
+ >>> metaclass of a class
+ print(number of parameters are returned interpreter to use or a code
+chonk one of the comparison "typeerror".
+ characters and the cures are not operator nethods that an instance of the attribute numerule of the formations or index in the string of the formal point classes are subsed in the sume exceptions of the subject of the for the " gelete that in the common "__eq__* attribute__(self, other)
+object.__rastive is a new in version 3.3 |
++---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+`},
+
+                
+                {type:"str",text:"We clearly see that it can use almost only existing words, which is good, but it cant really make a meaningfull sentence"},
+                {type:"str",text:"Here, by testing different network sizes we see that the limiting factor is not really the amount of perceptron but more the size of the training dataset, when reaching 5-5.5 perplexity the perplexity stop progresing and only the training set val progress, that is the sign of over training.\nSo we need to get a bigger training text, but the training time get exponentially longer"},
+                {type:"str",text:"Before that we are going to add a way to save our modeles so that we can train a model, test it, and train it again on top. Because otherwise it will just become too long to make tests"},
+                {type:"str",style:["bold","big"],text:"Saving system"},
+                {type:"str",text:"To save the model, i used a .txt format, saving the weights, lr, bias separated by ',' and '\n'."},
+                {type:"str",text:"I then added C function to read or write those files and loading them in the C structs."},
+                {type:"str",text:"Before getting to the next step, i fixed the training so that it is a bit more 'automatic', i logged the result of the training in a log.txt file, and added lr reducing and rollback mechanic so that it can run for a while without interuption and still progress.\nI also added steping in the log in each epoch so that i get multiple log in between the epochs."},
+
+                {type:"str",style:["bold","big"],text:"Tokenization"},
+
+                {type:"str",text:"The next step will be to tokenize the text, the idea behind it is to reduce the size of the context window, or at least to have more context with the same window of context.\n At the moment out Model take 'characters' as inputs, now, we are going to feed it small part of text instead of characters, ex : Words, recurent sylable etc."},
+                {type:"str",text:"To do that, we are going to build a new struct containing the tokens we create.\n A token will be created by concataning two existing tokens. Exemple : The model will create the token 'th' by concatenating 't' and 'h', it can then create 'the' by joining 'th' and 'e'."},
+                {type:"str",text:"So when creating the model, before starting the training we are going to read the text, find the pair of tokens that occur the most, and link them into a new token."},
+                {type:"str",text:"What do we gain adding more 'token' in our model's vocab ?\n The main benefit is that as each token is 'bigger' (multiple chars), the same size of context window (N) will have access to more 'context'/'data', which eneable us to have a bigger context window for the same training rate, or, train faster a model with the same context window"},
 
 
                 {type:"list",title:"Skills used in the project :",content:[
@@ -639,48 +749,62 @@ export const blogsDatas: Record<string, PageType> = {
             4: { text: "Un perceptron est un neurone artificiel unique. Il peut résoudre des problèmes linéaires simples : il reçoit plusieurs entrées et produit un nombre décimal." },
             5: { text: "Comment fonctionne-t-il ?" },
             6: { text: "L'idée derrière un perceptron est très simple.\nIl calcule la somme de chaque entrée multipliée par son poids, à laquelle il ajoute un biais.\nDans un premier temps, je me concentre sur les perceptrons dont la sortie passe par une fonction sigmoïde :\nXi représente les entrées, Wi les poids et b le biais.\nSi la sortie est supérieure à 0,5, on la considère comme vraie ; si elle est inférieure à 0,5, elle est fausse. On la compare ensuite à l'étiquette de la donnée." },
-            7: { text: "Comment entraîner un perceptron ?" },
-            8: { text: "La méthode est assez directe. Pour entraîner le perceptron sur un jeu de données, on sépare celui-ci en deux parties : une base d'entraînement et une base de test qui servira à évaluer sa capacité à prédire de nouvelles données. On fait passer les données d'entraînement dans le perceptron, puis on ajuste ses poids et son biais en fonction de l'écart entre la sortie obtenue et celle attendue.\nLes formules ci-dessous mettent à jour les poids et le biais. Répétez ces mises à jour autant de cycles que nécessaire.\nIl faut aussi mélanger les données à chaque cycle, sinon le perceptron risque de privilégier certaines d'entre elles en raison de leur ordre." },
-            9: { text: "Comment tester un perceptron sur un jeu de données ?" },
-            10: { text: "La méthode la plus simple consiste à lui présenter les données de test. On compte le nombre de prédictions correctes, puis on le rapporte au nombre total de données pour obtenir la précision du modèle." },
-            11: { text: "Les limites de cette façon de calculer la précision :" },
-            12: { text: "Par exemple, si toutes les étiquettes du jeu de données valent 1, un perceptron qui renvoie toujours 1 atteindra une précision de 100 % sans rien avoir appris.\nComment éviter cela ?\nLa matrice de confusion permet de mieux analyser les résultats. Au lieu de compter uniquement les prédictions correctes, on distingue :\nFP : faux positifs\nFN : faux négatifs\nTP : vrais positifs\nTN : vrais négatifs\nSi le perceptron obtient 90 vrais positifs, 10 faux positifs, 0 vrai négatif et 0 faux négatif, il ne prédit que 1. Si 90 % des données valent 1, il atteint pourtant 90 % de précision." },
-            13: { text: "Avec ces notions en tête, je peux commencer à coder le perceptron. L'idée est simple ; le principal défi sera de gérer correctement la mémoire, puisque le programme est écrit en C." },
-            14: { text: "Après avoir codé le perceptron de base en C, j'ai créé un second programme en C pour le tester avec de nombreux paramètres et enregistrer les résultats dans un fichier CSV, afin de pouvoir les représenter sous forme de graphique." },
-            15: { text: "Il est difficile de bien visualiser les résultats de cette première partie, car le jeu de données champignons.csv ne contient que 40 éléments. L'ensemble de test est donc très petit et ne permet pas de produire un graphique vraiment représentatif.\nLa meilleure solution que j'ai trouvée a été d'utiliser une carte de chaleur pour afficher davantage d'informations." },
-            16: { alt: "Carte de chaleur des résultats du perceptron" },
-            17: { text: "Nombre de cycles nécessaires pour atteindre la précision maximale selon le ratio entre les données d'entraînement et de test, et le taux d'apprentissage (lr)." },
-            18: { text: "Même avec peu de données, on observe que lorsque le ratio est élevé (0,9), 90 % des données servent à l'entraînement et 10 % aux tests. La convergence est alors très rapide, car le jeu de données est minuscule : avec un ratio de 0,9, l'ensemble de test ne contient que quatre éléments. Même une recherche aléatoire peut donc rapidement atteindre 100 %.\nCe qui reste intéressant malgré le manque de représentativité :\nDans la plupart des cas, plus le taux d'apprentissage est élevé, plus la convergence vers la meilleure précision est rapide.\nCe que le graphique ne montre pas :\nUn taux d'apprentissage trop élevé fait aussi beaucoup varier la précision et peut empêcher le modèle d'atteindre une valeur finale stable. Plus tard dans le projet, je corrigerai cela en diminuant le taux d'apprentissage au fil des cycles." },
-            19: { text: "Étape suivante : le réseau" },
-            20: { text: "Maintenant que le perceptron fonctionne seul, qu'il peut résoudre des problèmes simples et que son fonctionnement est mieux compris, je vais relier plusieurs neurones pour résoudre des problèmes plus complexes." },
-            21: { text: "La limite d'un neurone seul :" },
-            22: { text: "Un neurone seul utilise une somme pondérée de ses données d'entrée et ne peut donc pas résoudre de problèmes non linéaires. Par exemple, mon perceptron simple commence à 49,5 % de précision sur un problème de spirale assez facile. Après 100 000 cycles, il atteint seulement 54 % : il n'a probablement rien appris. La limite du perceptron seul est claire." },
-            23: { text: "Voici quelques exemples de problèmes non linéaires :\nCercle : un système de type perceptron ne peut pas résoudre un cercle. Son équation est présentée ci-dessous.\nSpirale : pour la même raison, l'équation d'une spirale est encore plus complexe et un perceptron seul ne peut pas la résoudre." },
-            24: { text: "Le principe d'un réseau :" },
-            25: { alt: "Schéma d'un réseau de neurones" },
-            26: { text: "Les neurones sont organisés en couches : une couche d'entrée (généralement autant de neurones que de variables dans les données), une ou plusieurs couches cachées comprenant un nombre arbitraire de neurones, puis une couche de sortie avec un neurone.\nChaque neurone reçoit en entrée les sorties de tous les neurones de la couche précédente." },
-            27: { text: "Propagation avant :" },
-            28: { text: "Sigmoïde :" },
-            29: { text: "Rétropropagation :" },
-            30: { text: "Erreur locale :" },
-            31: { text: "Couche de sortie :" },
-            32: { text: "Couche cachée :" },
-            33: { text: "Formule générale :" },
-            34: { text: "Formule spécifique :" },
-            35: { text: "Descente de gradient :" },
-            36: { text: "Voici les graphiques que j'ai pu générer avec le réseau que j'ai créé pour résoudre un problème de spirale complexe." },
-            37: { alt: "Courbe de précision moyenne du réseau" },
-            38: { alt: "Courbes de précision par exécution" },
-            39: { text: "On voit clairement que quatre neurones ne suffisent pas. Avec huit neurones, le résultat pourrait être meilleur en augmentant le nombre de cycles, tandis que seize neurones résolvent le problème assez facilement.\nCependant, 32 perceptrons par couche donnent les meilleurs résultats. On observe aussi que deux couches cachées ne sont pas forcément préférables pour ce type de problème : il faut beaucoup plus de temps pour atteindre la stabilité et une bonne précision." },
-            40: { text: "Maintenant que notre réseau fonctionne, nous allons essayer de l'utiliser pour generer d'autres choses que des probabilités." },
-            41: { title: "Compétences mobilisées", content: [
+            7: { text: "Voici la structure C qui représente un perceptron ainsi qu'un jeu de données que j'ai utilisé." },
+            8: { text: "Comment entraîner un perceptron ?" },
+            9: { text: "La méthode est assez directe. Pour entraîner le perceptron sur un jeu de données, on sépare celui-ci en deux parties : une base d'entraînement et une base de test qui servira à évaluer sa capacité à prédire de nouvelles données. On fait passer les données d'entraînement dans le perceptron, puis on ajuste ses poids et son biais en fonction de l'écart entre la sortie obtenue et celle attendue.\nLes formules ci-dessous mettent à jour les poids et le biais. Répétez ces mises à jour autant de cycles que nécessaire.\nIl faut aussi mélanger les données à chaque cycle, sinon le perceptron risque de privilégier certaines d'entre elles en raison de leur ordre." },
+            10: { text: "Comment tester un perceptron sur un jeu de données ?" },
+            11: { text: "La méthode la plus simple consiste à lui présenter les données de test. On compte le nombre de prédictions correctes, puis on le rapporte au nombre total de données pour obtenir la précision du modèle." },
+            12: { text: "Les limites de cette façon de calculer la précision :" },
+            13: { text: "Par exemple, si toutes les étiquettes du jeu de données valent 1, un perceptron qui renvoie toujours 1 atteindra une précision de 100 % sans rien avoir appris.\nComment éviter cela ?\nLa matrice de confusion permet de mieux analyser les résultats. Au lieu de compter uniquement les prédictions correctes, on distingue :\nFP : faux positifs\nFN : faux négatifs\nTP : vrais positifs\nTN : vrais négatifs\nSi le perceptron obtient 90 vrais positifs, 10 faux positifs, 0 vrai négatif et 0 faux négatif, il ne prédit que 1. Si 90 % des données valent 1, il atteint pourtant 90 % de précision." },
+            14: { text: "Avec ces notions en tête, je peux commencer à coder le perceptron. L'idée est simple ; le principal défi sera de gérer correctement la mémoire, puisque le programme est écrit en C." },
+            15: { text: "Après avoir codé le perceptron de base en C, j'ai créé un second programme en C pour le tester avec de nombreux paramètres et enregistrer les résultats dans un fichier CSV, afin de pouvoir les représenter sous forme de graphique." },
+            16: { text: "Il est difficile de bien visualiser les résultats de cette première partie, car le jeu de données champignons.csv ne contient que 40 éléments. L'ensemble de test est donc très petit et ne permet pas de produire un graphique vraiment représentatif.\nLa meilleure solution que j'ai trouvée a été d'utiliser une carte de chaleur pour afficher davantage d'informations." },
+            17: { alt: "Carte de chaleur des résultats du perceptron" },
+            18: { text: "Nombre de cycles nécessaires pour atteindre la précision maximale selon le ratio entre les données d'entraînement et de test, et le taux d'apprentissage (lr)." },
+            19: { text: "Même avec peu de données, on observe que lorsque le ratio est élevé (0,9), 90 % des données servent à l'entraînement et 10 % aux tests. La convergence est alors très rapide, car le jeu de données est minuscule : avec un ratio de 0,9, l'ensemble de test ne contient que quatre éléments. Même une recherche aléatoire peut donc rapidement atteindre 100 %.\nCe qui reste intéressant malgré le manque de représentativité :\nDans la plupart des cas, plus le taux d'apprentissage est élevé, plus la convergence vers la meilleure précision est rapide.\nCe que le graphique ne montre pas :\nUn taux d'apprentissage trop élevé fait aussi beaucoup varier la précision et peut empêcher le modèle d'atteindre une valeur finale stable. Plus tard dans le projet, je corrigerai cela en diminuant le taux d'apprentissage au fil des cycles." },
+            20: { text: "Étape suivante : le réseau" },
+            21: { text: "Maintenant que le perceptron fonctionne seul, qu'il peut résoudre des problèmes simples et que son fonctionnement est mieux compris, je vais relier plusieurs neurones pour résoudre des problèmes plus complexes." },
+            22: { text: "La limite d'un neurone seul :" },
+            23: { text: "Un neurone seul utilise une somme pondérée de ses données d'entrée et ne peut donc pas résoudre de problèmes non linéaires. Par exemple, mon perceptron simple commence à 49,5 % de précision sur un problème de spirale assez facile. Après 100 000 cycles, il atteint seulement 54 % : il n'a probablement rien appris. La limite du perceptron seul est claire." },
+            24: { text: "Voici quelques exemples de problèmes non linéaires :\nCercle : un système de type perceptron ne peut pas résoudre un cercle. Son équation est présentée ci-dessous.\nSpirale : pour la même raison, l'équation d'une spirale est encore plus complexe et un perceptron seul ne peut pas la résoudre." },
+            25: { text: "Le principe d'un réseau :" },
+            26: { alt: "Schéma d'un réseau de neurones" },
+            27: { text: "Les neurones sont organisés en couches : une couche d'entrée (généralement autant de neurones que de variables dans les données), une ou plusieurs couches cachées comprenant un nombre arbitraire de neurones, puis une couche de sortie avec un neurone.\nChaque neurone reçoit en entrée les sorties de tous les neurones de la couche précédente." },
+            28: { text: "Propagation avant :" },
+            29: { text: "Sigmoïde :" },
+            30: { text: "Rétropropagation :" },
+            31: { text: "Erreur locale :" },
+            32: { text: "Couche de sortie :" },
+            33: { text: "Couche cachée :" },
+            34: { text: "Formule générale :" },
+            35: { text: "Formule spécifique :" },
+            36: { text: "Descente de gradient :" },
+            37: { text: "Voici les graphiques que j'ai pu générer avec le réseau que j'ai créé pour résoudre un problème de spirale complexe." },
+            38: { alt: "Courbe de précision moyenne du réseau" },
+            39: { alt: "Courbes de précision par exécution" },
+            40: { text: "On voit clairement que quatre neurones ne suffisent pas. Avec huit neurones, le résultat pourrait être meilleur en augmentant le nombre de cycles, tandis que seize neurones résolvent le problème assez facilement.\nCependant, 32 perceptrons par couche donnent les meilleurs résultats. On observe aussi que deux couches cachées ne sont pas forcément préférables pour ce type de problème : il faut beaucoup plus de temps pour atteindre la stabilité et une bonne précision." },
+            41: { text: "Maintenant que notre réseau fonctionne, nous allons essayer de l'utiliser pour générer autre chose que des probabilités." },
+            42: { text: "L'objectif est de prédire le « caractère suivant » d'un texte à partir des N caractères précédents. Par exemple, si l'on donne « so i a » au réseau, on souhaite qu'il puisse prédire « m »." },
+            43: { text: "La limite vient du fait que le réseau ne possède qu'une seule sortie, comprise entre 0 et 1. On peut toutefois y remédier en ajoutant plusieurs neurones à la couche de sortie." },
+            44: { text: "Nous allons essayer de générer du texte en plaçant dans la couche de sortie un perceptron pour chaque caractère de notre « vocabulaire »." },
+            45: { text: "Avec un vocabulaire de 27 caractères — les lettres de « a » à « z » et l'espace —, la couche de sortie comptera 27 neurones. Chacun indiquera la probabilité que la lettre correspondante soit la suivante, en fonction des entrées." },
+            46: { text: "Les entrées seront constituées de N caractères, avec un contexte de N = 8, par exemple. La couche d'entrée comportera donc 8 neurones, chacun recevant un caractère du contexte. Pour transmettre les caractères au réseau, nous les encodons en attribuant un « identifiant » à chaque caractère du vocabulaire." },
+            47: { text: "Nous allons également ajouter des tableaux pour stocker les variables temporaires et éviter de réallouer de la mémoire à chaque fois, une opération qui ralentit trop l'entraînement du modèle." },
+            48: { text: "Il nous faut un dictionnaire qui associe chaque caractère à un indice, ainsi qu'un autre qui associe chaque indice à un caractère. Ces deux dictionnaires sont regroupés dans une structure « Vocab ». Une autre structure contient le texte utilisé pour l'entraînement." },
+            49: { text: "Voici les structures en C :" },
+            50: { text: "Il faut également modifier la fonction de sortie des perceptrons. Jusqu'ici, j'ai utilisé des fonctions sigmoïdes ; nous allons maintenant utiliser TanH() dans toutes les couches, sauf la couche de sortie, qui utilisera SoftMax()." },
+            51: { text: "La partie la plus difficile pour passer du réseau à la génération de texte a été de concevoir les structures et les fonctions associées." },
+            52: { text: "J'ai ensuite légèrement modifié les fonctions d'entraînement et de mise à jour pour les adapter aux changements apportés aux structures." },
+            53: { text: "J'ai vérifié les structures et les fonctions en entraînant le modèle pendant un cycle sur un texte composé uniquement de « Hello everyone, hello everyone, ... ». Le réseau a réussi à répéter cette phrase sans problème.\nJe l'ai ensuite entraîné sur un texte anglais de 8 000 lignes avec les paramètres suivants :\nCycles : 50\nTaux d'apprentissage : 0,008\nRatio d'entraînement : 0,9\nN = 8 (contexte)\nd = 10\nH = 100\nIl a atteint une perplexité de 5,49. Voici le texte qu'il a pu générer avec une température de 0,5 :" },
+            54: { text: "On voit qu'il réutilise presque uniquement des mots existants, ce qui est encourageant, mais qu'il ne parvient pas encore à produire une phrase cohérente." },
+            55: { title: "Compétences mobilisées", content: [
                 "Gestion de la mémoire en C",
                 "Compréhension du fonctionnement des perceptrons et des réseaux de neurones simples",
                 "Analyse de données",
                 "Collecte de données et visualisation sous forme de graphiques",
                 "Utilisation d'outils de débogage C (gdb, Valgrind)",
             ] },
-            42: { title: "Liens utiles", links: [
+            56: { title: "Liens utiles", links: [
                 { title: "Dépôt GitHub du perceptron", url: "https://github.com/Yokachii/perceptron" },
                 { title: "Dépôt GitHub du réseau de perceptrons", url: "https://github.com/Yokachii/Perceptron_network" },
             ] },

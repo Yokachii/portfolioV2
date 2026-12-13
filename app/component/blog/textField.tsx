@@ -2,6 +2,7 @@
 
 import React from "react";
 import { BlockMath } from "react-katex";
+import { Highlight, themes } from "prism-react-renderer";
 import { ContentItem, MainType } from "@/app/types/blog";
 import style from "./main.module.scss";
 
@@ -58,6 +59,29 @@ export function BlogMain({data}:{data:MainType}){
                     <div className={`cursor-light ${style.mathLine}`}>
                         <BlockMath math={item.expression} renderError={() => <code>{item.expression}</code>} />
                     </div>
+                )
+            case "code":
+                return (
+                    <Highlight code={item.code} language={item.language} theme={themes.oneDark}>
+                        {({ tokens, getLineProps, getTokenProps, style: highlightStyle }) => (
+                            <pre
+                                className={style.codeBlock}
+                                style={{
+                                    ...highlightStyle,
+                                    background: "var(--theme-background-soft)",
+                                    color: "var(--theme-text-soft)",
+                                }}
+                            >
+                                {tokens.map((line, lineIndex) => (
+                                    <div key={lineIndex} {...getLineProps({ line })}>
+                                        {line.map((token, tokenIndex) => (
+                                            <span key={tokenIndex} {...getTokenProps({ token })} />
+                                        ))}
+                                    </div>
+                                ))}
+                            </pre>
+                        )}
+                    </Highlight>
                 )
             case "img":
                 return (

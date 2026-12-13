@@ -138,6 +138,25 @@
 	width: max-content;
 }
 
+.codeBlock {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 1.5rem 0;
+	padding: 1.25rem 1.5rem;
+	overflow-x: auto;
+	border: 1px solid var(--color-border);
+	border-radius: 12px;
+	font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: clamp(12px, 0.95vw, 14px);
+	line-height: 1.7;
+	tab-size: 4;
+	scrollbar-width: thin;
+
+	> div {
+		min-height: 1.7em;
+	}
+}
+
 .text_big{
 	font-size: clamp(20px, 2vw, 26px) !important;
 }
@@ -263,5 +282,10 @@
 
 	.mathLine :global(.katex-display) {
 		text-align: left;
+	}
+
+	.codeBlock {
+		padding: 1rem;
+		font-size: 12px;
 	}
 }
